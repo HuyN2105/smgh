@@ -7,6 +7,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from "react";
+import Image from "next/image";
 import {
     Thermometer,
     Droplets,
@@ -20,8 +21,16 @@ import {
     Moon,
 } from "lucide-react";
 import { useGreenhouseStream } from "@/hooks/useGreenhouseStream";
+import { CAMERA_ID, useCameraAnalysis } from "@/hooks/useCameraAnalysis";
 import { TelemetryChart } from "@/components/TelemetryChart";
 import { DeviceRegisterModal } from "@/components/DeviceRegisterModal";
+
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "https://handshake.huyn.site";
+const ANALYSIS_STATUS = {
+    DISEASE_DETECTED: "Phát hiện bệnh",
+    HEALTHY: "Khỏe mạnh",
+    NO_OBJECT: "Không phát hiện lá hoặc quả",
+};
 
 interface MetricConfig {
     key: string;
@@ -88,11 +97,44 @@ const METRIC_DEFINITIONS: MetricConfig[] = [
 ];
 
 export default function GreenhouseAdminDashboard() {
-    const [devices, setDevices] = useState<string[]>(["plant_node_01", "plant_node_02", "esp8266"]);
-    const [selectedDevice, setSelectedDevice] = useState<string>("plant_node_01");
+    const [devices, setDevices] = useState<string[] | null>(null);
+    const [deviceChoice, setDeviceChoice] = useState("");
+    const [deviceError, setDeviceError] = useState<string | null>(null);
+    const [deviceListRevision, setDeviceListRevision] = useState(0);
     const [activeMetricKey, setActiveMetricKey] = useState<string>("temperature");
     const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
     const [isDark, setIsDark] = useState<boolean>(false);
+    const selectedDevice = devices?.length
+        ? (deviceChoice === "all" || devices.includes(deviceChoice) ? deviceChoice : devices[0])
+        : "";
+
+    useEffect(() => {
+        const controller = new AbortController();
+
+        async function loadDevices() {
+            try {
+                const res = await fetch(`${API_BASE}/api/v1/devices`, {
+                    cache: "no-store",
+                    signal: controller.signal,
+                });
+                if (!res.ok) {
+                    throw new Error(`Không thể tải danh sách thiết bị (${res.status}).`);
+                }
+                const items: { device_id: string }[] = await res.json();
+                if (!controller.signal.aborted) {
+                    setDevices(items.map((item) => item.device_id));
+                    setDeviceError(null);
+                }
+            } catch (error) {
+                if (!controller.signal.aborted) {
+                    setDeviceError(error instanceof Error ? error.message : "Không thể tải danh sách thiết bị.");
+                }
+            }
+        }
+
+        void loadDevices();
+        return () => controller.abort();
+    }, [deviceListRevision]);
 
     useEffect(() => {
         const savedTheme = localStorage.getItem("smgh_theme");
@@ -116,8 +158,10 @@ export default function GreenhouseAdminDashboard() {
         status,
         isLoadingHistory,
         errorMessage,
+        cameraRevision,
         refreshHistory,
-    } = useGreenhouseStream(selectedDevice);
+    } = useGreenhouseStream(selectedDevice, CAMERA_ID);
+    const { analysis: imageAnalysis, loaded: cameraLoaded, error: cameraError, refresh: refreshCamera } = useCameraAnalysis(cameraRevision);
 
     const activeMetric = useMemo(
         () => METRIC_DEFINITIONS.find((m) => m.key === activeMetricKey) || METRIC_DEFINITIONS[0],
@@ -125,8 +169,8 @@ export default function GreenhouseAdminDashboard() {
     );
 
     const handleDeviceRegistered = (newId: string) => {
-        setDevices((prev) => (prev.includes(newId) ? prev : [...prev, newId]));
-        setSelectedDevice(newId);
+        setDeviceChoice(newId);
+        setDeviceListRevision((revision) => revision + 1);
     };
 
     return (
@@ -161,7 +205,9 @@ export default function GreenhouseAdminDashboard() {
                   }`}
               />
                             <span>
-                {status === "connected"
+                {!selectedDevice
+                    ? "Chưa chọn thiết bị"
+                    : status === "connected"
                     ? "Trực tuyến (WSS)"
                     : status === "connecting"
                         ? "Đang kết nối..."
@@ -204,15 +250,21 @@ export default function GreenhouseAdminDashboard() {
                         <select
                             id="device-select"
                             value={selectedDevice}
-                            onChange={(e) => setSelectedDevice(e.target.value)}
+                            onChange={(e) => setDeviceChoice(e.target.value)}
+                            disabled={!selectedDevice}
                             className="px-3 py-1.5 text-sm font-mono app-bg theme-border border rounded-md text-main focus:outline-none"
                         >
-                            {devices.map((id) => (
+                            {!selectedDevice && (
+                                <option value="">
+                                    {deviceError ? "Không tải được thiết bị" : devices ? "Chưa có thiết bị" : "Đang tải thiết bị…"}
+                                </option>
+                            )}
+                            {devices?.map((id) => (
                                 <option key={id} value={id}>
                                     {id}
                                 </option>
                             ))}
-                            <option value="all">Tất cả thiết bị (Luồng tổng)</option>
+                            {selectedDevice && <option value="all">Tất cả thiết bị (Luồng tổng)</option>}
                         </select>
                     </div>
 
@@ -224,7 +276,7 @@ export default function GreenhouseAdminDashboard() {
                         )}
                         <button
                             onClick={refreshHistory}
-                            disabled={isLoadingHistory}
+                            disabled={!selectedDevice || isLoadingHistory}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 theme-border border rounded-md hover-row text-main font-medium disabled:opacity-50"
                         >
                             <RefreshCw className={`w-3.5 h-3.5 ${isLoadingHistory ? "animate-spin" : ""}`} />
@@ -232,6 +284,63 @@ export default function GreenhouseAdminDashboard() {
                         </button>
                     </div>
                 </div>
+
+                {deviceError && (
+                    <div role="alert" className="flex items-center gap-3 text-sm text-muted">
+                        <span>{deviceError}</span>
+                        <button
+                            onClick={() => setDeviceListRevision((revision) => revision + 1)}
+                            className="px-3 py-1.5 theme-border border rounded-md hover-row text-main"
+                        >
+                            Thử lại
+                        </button>
+                    </div>
+                )}
+
+                <section className="surface-bg p-4 theme-border border rounded-lg space-y-3">
+                    <div className="flex items-center justify-between gap-3">
+                        <h2 className="text-sm font-semibold text-main">Ảnh phân tích AI</h2>
+                        <button
+                            onClick={refreshCamera}
+                            className="px-3 py-1.5 text-xs theme-border border rounded-md hover-row text-main"
+                        >
+                            Tải lại kết quả
+                        </button>
+                    </div>
+                    <p className="text-xs text-muted font-mono">
+                        {CAMERA_ID}{imageAnalysis && ` · ${imageAnalysis.timestamp}`}
+                    </p>
+                    {cameraError && <p role="alert" className="text-sm text-muted">{cameraError}</p>}
+                    {imageAnalysis ? (
+                        <>
+                            <p className="text-sm font-semibold text-main">{ANALYSIS_STATUS[imageAnalysis.status]}</p>
+                            <p className="text-sm text-main">{imageAnalysis.message}</p>
+                            {imageAnalysis.detections?.length > 0 && (
+                                <ul className="list-disc pl-5 text-sm text-muted">
+                                    {imageAnalysis.detections.map((detection, index) => (
+                                        <li key={`${detection.class_id}-${index}`}>
+                                            {detection.disease_name} · {(detection.confidence * 100).toFixed(1)}%
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                            <Image
+                                unoptimized
+                                src={`data:image/jpeg;base64,${imageAnalysis.bbox_image_base64}`}
+                                alt={`Ảnh đã phân tích từ ${imageAnalysis.device_id}`}
+                                width={640}
+                                height={480}
+                                className="w-auto h-auto max-w-full max-h-96 rounded-md object-contain"
+                            />
+                        </>
+                    ) : !cameraError && (
+                        <p className="text-sm text-muted">
+                            {cameraLoaded
+                                ? "Chưa có kết quả. Ảnh sẽ xuất hiện sau khi camera gửi ảnh và AI phân tích thành công."
+                                : "Đang tải kết quả phân tích…"}
+                        </p>
+                    )}
+                </section>
 
                 {/* Thông báo lỗi kết nối nếu có */}
                 {errorMessage && (

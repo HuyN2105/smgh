@@ -13,17 +13,19 @@ const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "https://handshake.huyn
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL || "wss://handshake.huyn.site/ws/dashboard";
 const MAX_HISTORY_POINTS = 60;
 
-export function useGreenhouseStream(deviceId: string) {
+export function useGreenhouseStream(deviceId: string, cameraId: string) {
     const [readings, setReadings] = useState<SensorReading[]>([]);
     const [status, setStatus] = useState<ConnectionStatus>("connecting");
     const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(true);
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [cameraRevision, setCameraRevision] = useState(0);
 
     const wsRef = useRef<WebSocket | null>(null);
     const reconnectTimerRef = useRef<NodeJS.Timeout | null>(null);
 
     // Nạp dữ liệu lịch sử qua REST API
     const fetchRecentTelemetry = useCallback(async () => {
+        if (!deviceId) return;
         setIsLoadingHistory(true);
         setErrorMessage(null);
         try {
@@ -71,21 +73,27 @@ export function useGreenhouseStream(deviceId: string) {
                 if (!isMounted) return;
                 setStatus("connected");
                 setErrorMessage(null);
+                setCameraRevision((revision) => revision + 1);
             };
 
             ws.onmessage = (event) => {
-                if (!isMounted) return;
-                try {
-                    const incoming: SensorReading = JSON.parse(event.data);
-                    // Chỉ cập nhật nếu gói tin thuộc đúng thiết bị đang chọn (hoặc chế độ xem tất cả)
-                    if (deviceId === "all" || incoming.device_id === deviceId) {
-                        setReadings((prev) => {
-                            const updated = [...prev, incoming];
-                            return updated.slice(-MAX_HISTORY_POINTS);
-                        });
+                const payload: unknown = event.data;
+                if (!isMounted || typeof payload !== "string") return;
+                const batch: SensorReading[] = [];
+                for (const line of payload.split("\n")) {
+                    try {
+                        const incoming: (SensorReading & { type?: undefined }) | { type: "image_analysis"; device_id: string } = JSON.parse(line);
+                        if (incoming.type === "image_analysis") {
+                            if (incoming.device_id === cameraId) setCameraRevision((revision) => revision + 1);
+                        } else if (incoming.metrics && (deviceId === "all" || incoming.device_id === deviceId)) {
+                            batch.push(incoming);
+                        }
+                    } catch {
+                        // Một gói lỗi không làm mất những gói còn lại trong frame.
                     }
-                } catch {
-                    // Bỏ qua các frame không phải JSON hợp lệ
+                }
+                if (batch.length > 0) {
+                    setReadings((prev) => [...prev, ...batch].slice(-MAX_HISTORY_POINTS));
                 }
             };
 
@@ -109,16 +117,17 @@ export function useGreenhouseStream(deviceId: string) {
             if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
             if (wsRef.current) wsRef.current.close();
         };
-    }, [deviceId, fetchRecentTelemetry]);
+    }, [deviceId, cameraId, fetchRecentTelemetry]);
 
     const latestReading = readings.length > 0 ? readings[readings.length - 1] : null;
 
     return {
         readings,
         latestReading,
-        status,
-        isLoadingHistory,
+        status: deviceId ? status : "disconnected",
+        isLoadingHistory: Boolean(deviceId) && isLoadingHistory,
         errorMessage,
+        cameraRevision,
         refreshHistory: fetchRecentTelemetry,
     };
 }

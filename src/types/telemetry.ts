@@ -17,4 +17,21 @@ export interface RegisterDeviceResponse {
     message?: string;
 }
 
+export interface ImageAnalysis {
+    image_id: string;
+    device_id: string;
+    timestamp: string;
+    status: "DISEASE_DETECTED" | "HEALTHY" | "NO_OBJECT";
+    message: string;
+    diseases: string[];
+    detections: {
+        class_id: number;
+        disease_name: string;
+        confidence: number;
+        is_healthy: boolean;
+        bbox: number[];
+    }[];
+    bbox_image_base64: string;
+}
+
 export type ConnectionStatus = "connecting" | "connected" | "disconnected" | "error";
