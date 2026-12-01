@@ -14,26 +14,37 @@ const WS_URL = process.env.NEXT_PUBLIC_WS_URL || "wss://handshake.huyn.site/ws/d
 const MAX_HISTORY_POINTS = 60;
 
 export function useGreenhouseStream(deviceId: string, cameraId: string) {
-    const [readings, setReadings] = useState<SensorReading[]>([]);
+    const [history, setHistory] = useState({
+        deviceId: "",
+        readings: [] as SensorReading[],
+        loading: false,
+        error: null as string | null,
+    });
     const [status, setStatus] = useState<ConnectionStatus>("connecting");
-    const [isLoadingHistory, setIsLoadingHistory] = useState<boolean>(true);
-    const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [cameraRevision, setCameraRevision] = useState(0);
 
     const wsRef = useRef<WebSocket | null>(null);
     const reconnectTimerRef = useRef<NodeJS.Timeout | null>(null);
+    const historyRequest = useRef<AbortController | null>(null);
 
     // Nạp dữ liệu lịch sử qua REST API
     const fetchRecentTelemetry = useCallback(async () => {
         if (!deviceId) return;
-        setIsLoadingHistory(true);
-        setErrorMessage(null);
+        historyRequest.current?.abort();
+        const controller = new AbortController();
+        historyRequest.current = controller;
+        setHistory((prev) => ({
+            deviceId,
+            readings: prev.deviceId === deviceId ? prev.readings : [],
+            loading: true,
+            error: null,
+        }));
         try {
             const url = `${API_BASE}/api/v1/telemetry/recent?device_id=${encodeURIComponent(
                 deviceId
             )}&limit=${MAX_HISTORY_POINTS}`;
 
-            const res = await fetch(url);
+            const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
             if (!res.ok) {
                 throw new Error(`Lỗi máy chủ (${res.status}) khi tải dữ liệu lịch sử`);
             }
@@ -43,11 +54,14 @@ export function useGreenhouseStream(deviceId: string, cameraId: string) {
             const sorted = Array.isArray(data)
                 ? [...data].sort((a, b) => a.timestamp.localeCompare(b.timestamp))
                 : [];
-            setReadings(sorted);
+            if (!controller.signal.aborted) {
+                setHistory({ deviceId, readings: sorted, loading: false, error: null });
+            }
         } catch (err) {
-            setErrorMessage(err instanceof Error ? err.message : "Không thể kết nối tới API lịch sử");
-        } finally {
-            setIsLoadingHistory(false);
+            if (!controller.signal.aborted) {
+                const error = err instanceof Error ? err.message : "Không thể kết nối tới API lịch sử";
+                setHistory((prev) => ({ ...prev, loading: false, error }));
+            }
         }
     }, [deviceId]);
 
@@ -72,7 +86,6 @@ export function useGreenhouseStream(deviceId: string, cameraId: string) {
             ws.onopen = () => {
                 if (!isMounted) return;
                 setStatus("connected");
-                setErrorMessage(null);
                 setCameraRevision((revision) => revision + 1);
             };
 
@@ -85,7 +98,7 @@ export function useGreenhouseStream(deviceId: string, cameraId: string) {
                         const incoming: (SensorReading & { type?: undefined }) | { type: "image_analysis"; device_id: string } = JSON.parse(line);
                         if (incoming.type === "image_analysis") {
                             if (incoming.device_id === cameraId) setCameraRevision((revision) => revision + 1);
-                        } else if (incoming.metrics && (deviceId === "all" || incoming.device_id === deviceId)) {
+                        } else if (deviceId && incoming.metrics && incoming.device_id === deviceId) {
                             batch.push(incoming);
                         }
                     } catch {
@@ -93,7 +106,9 @@ export function useGreenhouseStream(deviceId: string, cameraId: string) {
                     }
                 }
                 if (batch.length > 0) {
-                    setReadings((prev) => [...prev, ...batch].slice(-MAX_HISTORY_POINTS));
+                    setHistory((prev) => prev.deviceId === deviceId
+                        ? { ...prev, readings: [...prev.readings, ...batch].slice(-MAX_HISTORY_POINTS) }
+                        : prev);
                 }
             };
 
@@ -114,19 +129,22 @@ export function useGreenhouseStream(deviceId: string, cameraId: string) {
 
         return () => {
             isMounted = false;
+            historyRequest.current?.abort();
             if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
             if (wsRef.current) wsRef.current.close();
         };
     }, [deviceId, cameraId, fetchRecentTelemetry]);
 
-    const latestReading = readings.length > 0 ? readings[readings.length - 1] : null;
+    const currentHistory = history.deviceId === deviceId ? history : null;
+    const readings = currentHistory?.readings ?? [];
+    const latestReading = readings.at(-1) ?? null;
 
     return {
         readings,
         latestReading,
         status: deviceId ? status : "disconnected",
-        isLoadingHistory: Boolean(deviceId) && isLoadingHistory,
-        errorMessage,
+        isLoadingHistory: Boolean(deviceId) && (currentHistory?.loading ?? true),
+        errorMessage: currentHistory?.error ?? null,
         cameraRevision,
         refreshHistory: fetchRecentTelemetry,
     };

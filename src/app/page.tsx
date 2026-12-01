@@ -14,7 +14,6 @@ import {
     Sprout,
     Sun,
     Wind,
-    Plus,
     RefreshCw,
     Radio,
     AlertTriangle,
@@ -105,7 +104,7 @@ export default function GreenhouseAdminDashboard() {
     const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
     const [isDark, setIsDark] = useState<boolean>(false);
     const selectedDevice = devices?.length
-        ? (deviceChoice === "all" || devices.includes(deviceChoice) ? deviceChoice : devices[0])
+        ? (devices.includes(deviceChoice) ? deviceChoice : devices[0])
         : "";
 
     useEffect(() => {
@@ -139,17 +138,16 @@ export default function GreenhouseAdminDashboard() {
     useEffect(() => {
         const savedTheme = localStorage.getItem("smgh_theme");
         const shouldBeDark = savedTheme === "dark";
-        setIsDark(shouldBeDark);
         document.documentElement.classList.toggle("dark", shouldBeDark);
+        const frame = requestAnimationFrame(() => setIsDark(shouldBeDark));
+        return () => cancelAnimationFrame(frame);
     }, []);
 
     const toggleTheme = () => {
-        setIsDark((prev) => {
-            const next = !prev;
-            document.documentElement.classList.toggle("dark", next);
-            localStorage.setItem("smgh_theme", next ? "dark" : "light");
-            return next;
-        });
+        const next = !document.documentElement.classList.contains("dark");
+        document.documentElement.classList.toggle("dark", next);
+        localStorage.setItem("smgh_theme", next ? "dark" : "light");
+        setIsDark(next);
     };
 
     const {
@@ -225,13 +223,6 @@ export default function GreenhouseAdminDashboard() {
                             {isDark ? <Sun className="w-4 h-4 text-accent" /> : <Moon className="w-4 h-4" />}
                         </button>
 
-                        {/*<button*/}
-                        {/*    onClick={() => setIsModalOpen(true)}*/}
-                        {/*    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium bg-accent rounded-md"*/}
-                        {/*>*/}
-                        {/*    <Plus className="w-4 h-4" />*/}
-                        {/*    <span className="hidden sm:inline">Đăng ký thiết bị</span>*/}
-                        {/*</button>*/}
                     </div>
                 </div>
             </header>
@@ -264,7 +255,6 @@ export default function GreenhouseAdminDashboard() {
                                     {id}
                                 </option>
                             ))}
-                            {selectedDevice && <option value="all">Tất cả thiết bị (Luồng tổng)</option>}
                         </select>
                     </div>
 
