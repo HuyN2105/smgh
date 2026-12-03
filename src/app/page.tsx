@@ -97,7 +97,7 @@ const METRIC_DEFINITIONS: MetricConfig[] = [
 
 export default function GreenhouseAdminDashboard() {
     const [devices, setDevices] = useState<string[] | null>(null);
-    const [deviceChoice, setDeviceChoice] = useState("");
+    const [deviceChoice, setDeviceChoice] = useState("esp8266");
     const [deviceError, setDeviceError] = useState<string | null>(null);
     const [deviceListRevision, setDeviceListRevision] = useState(0);
     const [activeMetricKey, setActiveMetricKey] = useState<string>("temperature");
