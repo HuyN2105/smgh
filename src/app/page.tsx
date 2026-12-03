@@ -297,32 +297,35 @@ export default function GreenhouseAdminDashboard() {
                             Tải lại kết quả
                         </button>
                     </div>
-                    <p className="text-xs text-muted font-mono">
-                        {CAMERA_ID}{imageAnalysis && ` · ${imageAnalysis.timestamp}`}
-                    </p>
                     {cameraError && <p role="alert" className="text-sm text-muted">{cameraError}</p>}
                     {imageAnalysis ? (
-                        <>
-                            <p className="text-sm font-semibold text-main">{ANALYSIS_STATUS[imageAnalysis.status]}</p>
-                            <p className="text-sm text-main">{imageAnalysis.message}</p>
-                            {imageAnalysis.detections?.length > 0 && (
-                                <ul className="list-disc pl-5 text-sm text-muted">
-                                    {imageAnalysis.detections.map((detection, index) => (
-                                        <li key={`${detection.class_id}-${index}`}>
-                                            {detection.disease_name} · {(detection.confidence * 100).toFixed(1)}%
-                                        </li>
-                                    ))}
-                                </ul>
-                            )}
-                            <Image
-                                unoptimized
-                                src={`data:image/jpeg;base64,${imageAnalysis.bbox_image_base64}`}
-                                alt={`Ảnh đã phân tích từ ${imageAnalysis.device_id}`}
-                                width={640}
-                                height={480}
-                                className="w-auto h-auto max-w-full max-h-96 rounded-md object-contain"
-                            />
-                        </>
+                        <div className="grid items-center gap-5 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] md:gap-8">
+                            <div className="overflow-hidden rounded-md border theme-border bg-black/10">
+                                <Image
+                                    unoptimized
+                                    src={`data:image/jpeg;base64,${imageAnalysis.bbox_image_base64}`}
+                                    alt={`Ảnh đã phân tích từ ${imageAnalysis.device_id}`}
+                                    width={640}
+                                    height={480}
+                                    className="block aspect-4/3 h-auto w-full max-h-96 object-contain"
+                                />
+                            </div>
+                            <div className="min-w-0 space-y-3">
+                                <p className="text-xs text-muted font-mono">{imageAnalysis.device_id} · {imageAnalysis.timestamp}</p>
+                                <h3 className="text-xl font-semibold text-main">{ANALYSIS_STATUS[imageAnalysis.status]}</h3>
+                                <p className="text-sm leading-relaxed text-main">{imageAnalysis.message}</p>
+                                {imageAnalysis.detections?.length > 0 && (
+                                    <ul className="divide-y theme-border border-t text-sm text-muted">
+                                        {imageAnalysis.detections.map((detection, index) => (
+                                            <li key={`${detection.class_id}-${index}`} className="flex justify-between gap-4 py-2">
+                                                <span className="break-all">{detection.disease_name}</span>
+                                                <span className="tabular-nums">{(detection.confidence * 100).toFixed(1)}%</span>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </div>
+                        </div>
                     ) : !cameraError && (
                         <p className="text-sm text-muted">
                             {cameraLoaded
