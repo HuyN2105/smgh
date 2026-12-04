@@ -13,8 +13,6 @@ interface TelemetryChartProps {
     readings: ChartReading[];
     gapMs: number;
     storedCount?: number;
-    from: number;
-    to: number;
     metricKey: string;
     unit: string;
     label: string;
@@ -35,23 +33,17 @@ export function TelemetryChart({
                                    readings,
                                    gapMs,
                                    storedCount,
-                                   from,
-                                   to,
                                    metricKey,
                                    unit,
                                    label,
                                    isDark = false,
                                }: TelemetryChartProps) {
-    const [hoverTime, setHoverTime] = useState<number | null>(null);
-
-    const [zoomCenter, setZoomCenter] = useState<number | null>(null);
-    const hour = 3_600_000;
-    const zoomed = zoomCenter !== null && to - from > hour && zoomCenter >= from && zoomCenter <= to;
-    const start = zoomed ? Math.max(from, Math.min(to - hour, zoomCenter - hour / 2)) : from;
-    const end = zoomed ? start + hour : to;
+    const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+    const [selection, setSelection] = useState<{ time: number; value: number } | null>(null);
     const validPoints = readings
-        .filter((r) => r.time >= start && r.time <= end && Number.isFinite(r.metrics?.[metricKey]))
-        .map((r) => ({
+        .filter((r) => Number.isFinite(r.metrics?.[metricKey]))
+        .map((r, index) => ({
+            index,
             time: r.time,
             value: r.metrics[metricKey],
         }));
@@ -60,7 +52,6 @@ export function TelemetryChart({
         return (
             <div className="h-64 flex flex-col items-center justify-center border border-dashed theme-border rounded-lg subtle-bg text-muted text-sm">
                 <p>Chưa có dữ liệu {label} trong khoảng đã chọn.</p>
-                {zoomed && <button type="button" className="underline" onClick={() => setZoomCenter(null)}>Xem toàn khoảng</button>}
             </div>
         );
     }
@@ -82,7 +73,11 @@ export function TelemetryChart({
     const minVal = rawMin - margin;
     const maxVal = rawMax + margin;
 
-    const getX = (time: number) => padLeft + ((time - start) / (end - start)) * plotW;
+    // Khoảng thời gian đã được lọc trước. Trải đều các mẫu để đọc được từng điểm.
+    const getX = (point: (typeof validPoints)[number]) => {
+        if (validPoints.length === 1) return padLeft + plotW / 2;
+        return padLeft + point.index / (validPoints.length - 1) * plotW;
+    };
 
     const getY = (val: number) => {
         return padTop + plotH - ((val - minVal) / (maxVal - minVal)) * plotH;
@@ -99,12 +94,15 @@ export function TelemetryChart({
     }
     const latestPoint = validPoints[validPoints.length - 1];
     const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => minVal + t * (maxVal - minVal));
-    const hovered = hoverTime === null ? undefined : validPoints.reduce((closest, point) =>
-        Math.abs(point.time - hoverTime) < Math.abs(closest.time - hoverTime) ? point : closest);
+    const selectedPoint = selection && validPoints.find((point) => point.time === selection.time && point.value === selection.value);
+    const hovered = (hoverIndex !== null ? validPoints[hoverIndex] : undefined) ?? selectedPoint;
     const activePoint = hovered ?? latestPoint;
-    const duration = end - start;
-    const formatTick = (time: number) => duration <= 3_600_000 ? localTime.format(time) :
-        duration <= 86_400_000 ? `${localDay.format(time)} ${localTime.format(time)}` : localDay.format(time);
+    const tickCount = Math.min(validPoints.length, 4);
+    const ticks = Array.from({ length: tickCount }, (_, index) => {
+        const pointIndex = tickCount === 1 ? 0 : Math.round(index * (validPoints.length - 1) / (tickCount - 1));
+        return validPoints[pointIndex];
+    });
+    const showDate = localDay.format(validPoints[0].time) !== localDay.format(latestPoint.time);
 
     const strokeColor = isDark ? "#38BDF8" : "#12372A";
     const gridColor = isDark ? "#1E3A52" : "#E4EBE7";
@@ -112,10 +110,19 @@ export function TelemetryChart({
     const formatVal = (v: number) =>
         metricKey === "lux" || metricKey === "co2_ppm" ? v.toFixed(0) : v.toFixed(1);
 
+    function pointAtPointer(event: React.MouseEvent<SVGRectElement>) {
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return undefined;
+        const fraction = (event.clientX - rect.left) / rect.width;
+        const index = Math.round(fraction * (validPoints.length - 1));
+        return validPoints[Math.min(validPoints.length - 1, Math.max(0, index))];
+    }
+
     return (
         <div className="w-full">
             <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
                 <div className="flex items-baseline gap-2">
+                    <span className="text-xs text-muted">{hovered ? "Mẫu đang xem" : "Mẫu cuối"}</span>
           <span className="text-2xl font-semibold text-main font-mono tabular-nums">
             {formatVal(activePoint.value)}
           </span>
@@ -128,15 +135,13 @@ export function TelemetryChart({
 
             <div className="flex flex-wrap justify-between gap-2 text-xs text-muted mb-2">
                 <span>{validPoints.length} điểm {label}{storedCount !== undefined && ` · ${storedCount} bản ghi đã lưu trong kỳ`}</span>
-                {zoomed
-                    ? <button type="button" className="underline" onClick={() => setZoomCenter(null)}>Xem toàn khoảng</button>
-                    : duration > hour && <button type="button" className="underline" onClick={() => setZoomCenter(activePoint.time)}>Phóng to 1 giờ</button>}
+                {segments.length > 1 && <span>Nét đứt biểu thị khoảng trống giữa các mẫu</span>}
             </div>
             <div className="relative w-full overflow-hidden">
                 <svg
                     viewBox={`0 0 ${width} ${height}`}
                     className="w-full h-auto select-none overflow-visible"
-                    onPointerLeave={() => setHoverTime(null)}
+                    onPointerLeave={() => setHoverIndex(null)}
                 >
                     <defs>
                         <linearGradient id="oceanAreaGradient" x1="0" y1="0" x2="0" y2="1">
@@ -174,20 +179,30 @@ export function TelemetryChart({
                     {segments.map((segment, index) => {
                         const first = segment[0];
                         if (segment.length === 1) {
-                            return <circle key={index} cx={getX(first.time)} cy={getY(first.value)} r="3.5" fill={strokeColor} />;
+                            return <circle key={index} cx={getX(first)} cy={getY(first.value)} r="3.5" fill={strokeColor} />;
                         }
                         const line = segment.map((point, i) =>
-                            `${i ? "L" : "M"} ${getX(point.time)} ${getY(point.value)}`).join(" ");
+                            `${i ? "L" : "M"} ${getX(point)} ${getY(point.value)}`).join(" ");
                         const base = padTop + plotH;
-                        const area = `${line} L ${getX(segment[segment.length - 1].time)} ${base} L ${getX(first.time)} ${base} Z`;
+                        const area = `${line} L ${getX(segment[segment.length - 1])} ${base} L ${getX(first)} ${base} Z`;
                         return <g key={index}>
                             <path d={area} fill="url(#oceanAreaGradient)" />
                             <path d={line} fill="none" stroke={strokeColor} strokeWidth="2.2" strokeLinejoin="round" />
                         </g>;
                     })}
 
+                    {segments.slice(1).map((segment, index) => {
+                        const previousSegment = segments[index];
+                        const previous = previousSegment[previousSegment.length - 1];
+                        const next = segment[0];
+                        return <line key={next.index}
+                            x1={getX(previous)} y1={getY(previous.value)}
+                            x2={getX(next)} y2={getY(next.value)}
+                            stroke={strokeColor} strokeWidth="1.5" strokeDasharray="2 2" />;
+                    })}
+
                     <circle
-                        cx={getX(latestPoint.time)}
+                        cx={getX(latestPoint)}
                         cy={getY(latestPoint.value)}
                         r="4.5"
                         fill={strokeColor}
@@ -197,33 +212,27 @@ export function TelemetryChart({
 
                     {hovered && (
                         <g pointerEvents="none">
-                            <line x1={getX(hovered.time)} x2={getX(hovered.time)} y1={padTop} y2={padTop + plotH}
+                            <line x1={getX(hovered)} x2={getX(hovered)} y1={padTop} y2={padTop + plotH}
                                 stroke={strokeColor} strokeDasharray="2 2" />
-                            <circle cx={getX(hovered.time)} cy={getY(hovered.value)} r="5"
+                            <circle cx={getX(hovered)} cy={getY(hovered.value)} r="5"
                                 fill="#F97316" stroke={pointBorder} strokeWidth="2" />
                         </g>
                     )}
                     <rect x={padLeft} y={padTop} width={plotW} height={plotH} fill="transparent"
                         className="cursor-crosshair"
                         onClick={(event) => {
-                            if (duration <= hour) return;
-                            const rect = event.currentTarget.getBoundingClientRect();
-                            const time = start + (event.clientX - rect.left) / rect.width * duration;
-                            const nearest = validPoints.reduce((a, b) => Math.abs(a.time - time) <= Math.abs(b.time - time) ? a : b);
-                            setZoomCenter(nearest.time);
-                            setHoverTime(null);
+                            setSelection(pointAtPointer(event) ?? null);
                         }}
                         onPointerMove={(event) => {
-                            const rect = event.currentTarget.getBoundingClientRect();
-                            if (rect.width > 0) setHoverTime(start + ((event.clientX - rect.left) / rect.width) * duration);
+                            setHoverIndex(pointAtPointer(event)?.index ?? null);
                         }}
-                        onPointerLeave={() => setHoverTime(null)}
+                        onPointerLeave={(event) => { if (event.pointerType !== "touch") setHoverIndex(null); }}
                     />
-                    {[0, 0.25, 0.5, 0.75, 1].map((fraction) => (
-                        <text key={fraction} x={padLeft + fraction * plotW} y={height - 8}
-                            textAnchor={fraction === 0 ? "start" : fraction === 1 ? "end" : "middle"}
+                    {ticks.map((point) => (
+                        <text key={point.index} x={getX(point)} y={height - 8}
+                            textAnchor={ticks.length === 1 ? "middle" : point.index === 0 ? "start" : point === latestPoint ? "end" : "middle"}
                             fill="var(--text-secondary)" className="text-[11px] font-mono">
-                            {formatTick(start + fraction * duration)}
+                            {showDate && `${localDay.format(point.time)} `}{localTime.format(point.time)}
                         </text>
                     ))}
                 </svg>

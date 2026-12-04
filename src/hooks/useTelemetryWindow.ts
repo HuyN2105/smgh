@@ -96,7 +96,7 @@ export function useTelemetryWindow(deviceId: string, range: TelemetryRange, rece
     const additions = live.filter((point) => point.time > lastSaved && point.time >= from && point.time <= to);
     const readings = history.concat(additions).sort((a, b) => a.time - b.time);
     return {
-        chart: { from, to, readings, gapMs: 2 * data.bucket_seconds * 1000, storedCount: data.total_readings },
+        chart: { readings, gapMs: 2 * data.bucket_seconds * 1000, storedCount: data.total_readings },
         error, loading: false, retry,
     };
 }
