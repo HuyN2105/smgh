@@ -21,6 +21,7 @@ interface WindowResponse {
     from: string;
     to: string;
     bucket_seconds: number;
+    total_readings?: number;
     readings: SensorReading[];
 }
 
@@ -86,17 +87,16 @@ export function useTelemetryWindow(deviceId: string, range: TelemetryRange, rece
     }));
     const to = live.reduce((end, point) => point.time <= snapshotEnd + REFRESH_MS ? Math.max(end, point.time) : end, snapshotEnd);
     const from = to - duration;
-    const bucketMs = data.bucket_seconds * 1000;
-    const buckets = new Map<number, ChartReading>();
-    for (const point of [...data.readings.map((reading) => ({
+    const history = data.readings.map((reading) => ({
         time: sensorTime(reading.timestamp), metrics: reading.metrics,
-    })), ...live]) {
-        if (!(point.time >= from && point.time <= to)) continue;
-        const bucket = Math.floor(point.time / bucketMs);
-        const previous = buckets.get(bucket);
-        if (!previous || previous.time <= point.time) buckets.set(bucket, point);
-    }
-
-    const readings = [...buckets.values()].sort((a, b) => a.time - b.time);
-    return { chart: { from, to, readings }, error, loading: false, retry };
+    })).filter((point) => point.time >= from && point.time <= to);
+    // REST đã chọn điểm đại diện. Giữ cả các bản ghi có cùng giây.
+    // Bộ đệm trực tiếp cũng chứa lịch sử REST nên chỉ nối phần mới hơn điểm cuối.
+    const lastSaved = history.at(-1)?.time ?? -Infinity;
+    const additions = live.filter((point) => point.time > lastSaved && point.time >= from && point.time <= to);
+    const readings = history.concat(additions).sort((a, b) => a.time - b.time);
+    return {
+        chart: { from, to, readings, gapMs: 2 * data.bucket_seconds * 1000, storedCount: data.total_readings },
+        error, loading: false, retry,
+    };
 }

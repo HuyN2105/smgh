@@ -11,6 +11,8 @@ import type { ChartReading } from "@/hooks/useTelemetryWindow";
 
 interface TelemetryChartProps {
     readings: ChartReading[];
+    gapMs: number;
+    storedCount?: number;
     from: number;
     to: number;
     metricKey: string;
@@ -31,6 +33,8 @@ const fullDateTime = new Intl.DateTimeFormat("vi-VN", {
 
 export function TelemetryChart({
                                    readings,
+                                   gapMs,
+                                   storedCount,
                                    from,
                                    to,
                                    metricKey,
@@ -40,8 +44,13 @@ export function TelemetryChart({
                                }: TelemetryChartProps) {
     const [hoverTime, setHoverTime] = useState<number | null>(null);
 
+    const [zoomCenter, setZoomCenter] = useState<number | null>(null);
+    const hour = 3_600_000;
+    const zoomed = zoomCenter !== null && to - from > hour && zoomCenter >= from && zoomCenter <= to;
+    const start = zoomed ? Math.max(from, Math.min(to - hour, zoomCenter - hour / 2)) : from;
+    const end = zoomed ? start + hour : to;
     const validPoints = readings
-        .filter((r) => typeof r.metrics?.[metricKey] === "number")
+        .filter((r) => r.time >= start && r.time <= end && Number.isFinite(r.metrics?.[metricKey]))
         .map((r) => ({
             time: r.time,
             value: r.metrics[metricKey],
@@ -51,6 +60,7 @@ export function TelemetryChart({
         return (
             <div className="h-64 flex flex-col items-center justify-center border border-dashed theme-border rounded-lg subtle-bg text-muted text-sm">
                 <p>Chưa có dữ liệu {label} trong khoảng đã chọn.</p>
+                {zoomed && <button type="button" className="underline" onClick={() => setZoomCenter(null)}>Xem toàn khoảng</button>}
             </div>
         );
     }
@@ -72,26 +82,27 @@ export function TelemetryChart({
     const minVal = rawMin - margin;
     const maxVal = rawMax + margin;
 
-    const getX = (time: number) => padLeft + ((time - from) / (to - from)) * plotW;
+    const getX = (time: number) => padLeft + ((time - start) / (end - start)) * plotW;
 
     const getY = (val: number) => {
         return padTop + plotH - ((val - minVal) / (maxVal - minVal)) * plotH;
     };
 
-    const linePath = validPoints
-        .map((pt, i) => `${i === 0 ? "M" : "L"} ${getX(pt.time).toFixed(1)} ${getY(pt.value).toFixed(1)}`)
-        .join(" ");
-
+    const segments: (typeof validPoints)[] = [];
+    for (const point of validPoints) {
+        const segment = segments.at(-1);
+        if (!segment || point.time - segment[segment.length - 1].time > gapMs) {
+            segments.push([point]);
+        } else {
+            segment.push(point);
+        }
+    }
     const latestPoint = validPoints[validPoints.length - 1];
-    const areaPath = `${linePath} L ${getX(latestPoint.time).toFixed(1)} ${(
-        padTop + plotH
-    ).toFixed(1)} L ${getX(validPoints[0].time).toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`;
-
     const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => minVal + t * (maxVal - minVal));
     const hovered = hoverTime === null ? undefined : validPoints.reduce((closest, point) =>
         Math.abs(point.time - hoverTime) < Math.abs(closest.time - hoverTime) ? point : closest);
     const activePoint = hovered ?? latestPoint;
-    const duration = to - from;
+    const duration = end - start;
     const formatTick = (time: number) => duration <= 3_600_000 ? localTime.format(time) :
         duration <= 86_400_000 ? `${localDay.format(time)} ${localTime.format(time)}` : localDay.format(time);
 
@@ -115,6 +126,12 @@ export function TelemetryChart({
         </span>
             </div>
 
+            <div className="flex flex-wrap justify-between gap-2 text-xs text-muted mb-2">
+                <span>{validPoints.length} điểm {label}{storedCount !== undefined && ` · ${storedCount} bản ghi đã lưu trong kỳ`}</span>
+                {zoomed
+                    ? <button type="button" className="underline" onClick={() => setZoomCenter(null)}>Xem toàn khoảng</button>
+                    : duration > hour && <button type="button" className="underline" onClick={() => setZoomCenter(activePoint.time)}>Phóng to 1 giờ</button>}
+            </div>
             <div className="relative w-full overflow-hidden">
                 <svg
                     viewBox={`0 0 ${width} ${height}`}
@@ -154,18 +171,20 @@ export function TelemetryChart({
                         );
                     })}
 
-                    {validPoints.length > 1 && <path d={areaPath} fill="url(#oceanAreaGradient)" />}
-
-                    {validPoints.length > 1 && (
-                        <path
-                            d={linePath}
-                            fill="none"
-                            stroke={strokeColor}
-                            strokeWidth="2.2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                        />
-                    )}
+                    {segments.map((segment, index) => {
+                        const first = segment[0];
+                        if (segment.length === 1) {
+                            return <circle key={index} cx={getX(first.time)} cy={getY(first.value)} r="3.5" fill={strokeColor} />;
+                        }
+                        const line = segment.map((point, i) =>
+                            `${i ? "L" : "M"} ${getX(point.time)} ${getY(point.value)}`).join(" ");
+                        const base = padTop + plotH;
+                        const area = `${line} L ${getX(segment[segment.length - 1].time)} ${base} L ${getX(first.time)} ${base} Z`;
+                        return <g key={index}>
+                            <path d={area} fill="url(#oceanAreaGradient)" />
+                            <path d={line} fill="none" stroke={strokeColor} strokeWidth="2.2" strokeLinejoin="round" />
+                        </g>;
+                    })}
 
                     <circle
                         cx={getX(latestPoint.time)}
@@ -186,9 +205,17 @@ export function TelemetryChart({
                     )}
                     <rect x={padLeft} y={padTop} width={plotW} height={plotH} fill="transparent"
                         className="cursor-crosshair"
+                        onClick={(event) => {
+                            if (duration <= hour) return;
+                            const rect = event.currentTarget.getBoundingClientRect();
+                            const time = start + (event.clientX - rect.left) / rect.width * duration;
+                            const nearest = validPoints.reduce((a, b) => Math.abs(a.time - time) <= Math.abs(b.time - time) ? a : b);
+                            setZoomCenter(nearest.time);
+                            setHoverTime(null);
+                        }}
                         onPointerMove={(event) => {
                             const rect = event.currentTarget.getBoundingClientRect();
-                            if (rect.width > 0) setHoverTime(from + ((event.clientX - rect.left) / rect.width) * duration);
+                            if (rect.width > 0) setHoverTime(start + ((event.clientX - rect.left) / rect.width) * duration);
                         }}
                         onPointerLeave={() => setHoverTime(null)}
                     />
@@ -196,7 +223,7 @@ export function TelemetryChart({
                         <text key={fraction} x={padLeft + fraction * plotW} y={height - 8}
                             textAnchor={fraction === 0 ? "start" : fraction === 1 ? "end" : "middle"}
                             fill="var(--text-secondary)" className="text-[11px] font-mono">
-                            {formatTick(from + fraction * duration)}
+                            {formatTick(start + fraction * duration)}
                         </text>
                     ))}
                 </svg>
