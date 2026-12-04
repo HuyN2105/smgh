@@ -20,6 +20,7 @@ import {
     Moon,
 } from "lucide-react";
 import { useGreenhouseStream } from "@/hooks/useGreenhouseStream";
+import { TELEMETRY_RANGES, useTelemetryWindow, type TelemetryRange } from "@/hooks/useTelemetryWindow";
 import { CAMERA_ID, useCameraAnalysis } from "@/hooks/useCameraAnalysis";
 import { TelemetryChart } from "@/components/TelemetryChart";
 import { DeviceRegisterModal } from "@/components/DeviceRegisterModal";
@@ -101,6 +102,7 @@ export default function GreenhouseAdminDashboard() {
     const [deviceError, setDeviceError] = useState<string | null>(null);
     const [deviceListRevision, setDeviceListRevision] = useState(0);
     const [activeMetricKey, setActiveMetricKey] = useState<string>("temperature");
+    const [chartRange, setChartRange] = useState<TelemetryRange>("1h");
     const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
     const [isDark, setIsDark] = useState<boolean>(false);
     const selectedDevice = devices?.length
@@ -159,6 +161,7 @@ export default function GreenhouseAdminDashboard() {
         cameraRevision,
         refreshHistory,
     } = useGreenhouseStream(selectedDevice, CAMERA_ID);
+    const { chart, error: chartError, loading: chartLoading, retry: retryChart } = useTelemetryWindow(selectedDevice, chartRange, readings);
     const { analysis: imageAnalysis, loaded: cameraLoaded, error: cameraError, refresh: refreshCamera } = useCameraAnalysis(cameraRevision);
 
     const activeMetric = useMemo(
@@ -265,7 +268,7 @@ export default function GreenhouseAdminDashboard() {
               </span>
                         )}
                         <button
-                            onClick={refreshHistory}
+                            onClick={() => { void refreshHistory(); retryChart(); }}
                             disabled={!selectedDevice || isLoadingHistory}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 theme-border border rounded-md hover-row text-main font-medium disabled:opacity-50"
                         >
@@ -408,7 +411,7 @@ export default function GreenhouseAdminDashboard() {
                                     Biểu đồ biến thiên: {activeMetric.label}
                                 </h2>
                                 <p className="text-xs text-muted">
-                                    Hiển thị {readings.length} điểm dữ liệu gần nhất (tự động cập nhật)
+                                    Múi giờ Việt Nam (UTC+7)
                                 </p>
                             </div>
 
@@ -429,13 +432,39 @@ export default function GreenhouseAdminDashboard() {
                             </div>
                         </div>
 
-                        <TelemetryChart
-                            readings={readings}
-                            metricKey={activeMetric.key}
-                            unit={activeMetric.unit}
-                            label={activeMetric.label}
-                            isDark={isDark}
-                        />
+                        <div className="flex flex-wrap gap-1.5 mb-4" role="group" aria-label="Khoảng thời gian biểu đồ">
+                            {TELEMETRY_RANGES.map(({ value, label }) => (
+                                <button
+                                    key={value}
+                                    type="button"
+                                    aria-pressed={chartRange === value}
+                                    onClick={() => setChartRange(value)}
+                                    className={`px-2.5 py-1 text-xs rounded-md font-medium ${
+                                        chartRange === value ? "bg-accent" : "app-bg text-muted hover:text-main"
+                                    }`}
+                                >
+                                    {label}
+                                </button>
+                            ))}
+                        </div>
+                        {chartError && (
+                            <div role="alert" className="flex flex-wrap gap-2 items-center text-sm text-alert mb-3">
+                                <span>{chartError}</span>
+                                <button type="button" onClick={retryChart} className="underline">Thử lại</button>
+                            </div>
+                        )}
+                        {chartLoading && <p role="status" className="py-12 text-center text-sm text-muted">Đang tải dữ liệu biểu đồ…</p>}
+                        {chart && (
+                            <TelemetryChart
+                                key={`${selectedDevice}:${chartRange}:${activeMetric.key}`}
+                                {...chart}
+                                metricKey={activeMetric.key}
+                                unit={activeMetric.unit}
+                                label={activeMetric.label}
+                                isDark={isDark}
+                            />
+                        )}
+                        {!selectedDevice && <p className="py-12 text-center text-sm text-muted">Chọn thiết bị để xem biểu đồ.</p>}
                     </div>
                 </div>
 

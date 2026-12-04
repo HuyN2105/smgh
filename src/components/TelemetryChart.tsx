@@ -7,37 +7,50 @@
 "use client";
 
 import React, { useState } from "react";
-import { SensorReading } from "@/types/telemetry";
+import type { ChartReading } from "@/hooks/useTelemetryWindow";
 
 interface TelemetryChartProps {
-    readings: SensorReading[];
+    readings: ChartReading[];
+    from: number;
+    to: number;
     metricKey: string;
     unit: string;
     label: string;
     isDark?: boolean;
 }
 
+const localTime = new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+const localDay = new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit",
+});
+const fullDateTime = new Intl.DateTimeFormat("vi-VN", {
+    timeZone: "Asia/Ho_Chi_Minh", dateStyle: "short", timeStyle: "medium",
+});
+
 export function TelemetryChart({
                                    readings,
+                                   from,
+                                   to,
                                    metricKey,
                                    unit,
                                    label,
                                    isDark = false,
                                }: TelemetryChartProps) {
-    const [hoverIndex, setHoverIndex] = useState<number | null>(null);
+    const [hoverTime, setHoverTime] = useState<number | null>(null);
 
     const validPoints = readings
         .filter((r) => typeof r.metrics?.[metricKey] === "number")
         .map((r) => ({
-            timestamp: r.timestamp,
+            time: r.time,
             value: r.metrics[metricKey],
         }));
 
     if (validPoints.length === 0) {
         return (
             <div className="h-64 flex flex-col items-center justify-center border border-dashed theme-border rounded-lg subtle-bg text-muted text-sm">
-                <p>Chưa có dữ liệu lịch sử cho thông số {label}.</p>
-                <p className="text-xs mt-1">Biểu đồ sẽ tự động vẽ ngay khi thiết bị gửi gói tin đầu tiên.</p>
+                <p>Chưa có dữ liệu {label} trong khoảng đã chọn.</p>
             </div>
         );
     }
@@ -59,26 +72,28 @@ export function TelemetryChart({
     const minVal = rawMin - margin;
     const maxVal = rawMax + margin;
 
-    const getX = (index: number) => {
-        if (validPoints.length === 1) return padLeft + plotW / 2;
-        return padLeft + (index / (validPoints.length - 1)) * plotW;
-    };
+    const getX = (time: number) => padLeft + ((time - from) / (to - from)) * plotW;
 
     const getY = (val: number) => {
         return padTop + plotH - ((val - minVal) / (maxVal - minVal)) * plotH;
     };
 
     const linePath = validPoints
-        .map((pt, i) => `${i === 0 ? "M" : "L"} ${getX(i).toFixed(1)} ${getY(pt.value).toFixed(1)}`)
+        .map((pt, i) => `${i === 0 ? "M" : "L"} ${getX(pt.time).toFixed(1)} ${getY(pt.value).toFixed(1)}`)
         .join(" ");
 
-    const areaPath = `${linePath} L ${getX(validPoints.length - 1).toFixed(1)} ${(
+    const latestPoint = validPoints[validPoints.length - 1];
+    const areaPath = `${linePath} L ${getX(latestPoint.time).toFixed(1)} ${(
         padTop + plotH
-    ).toFixed(1)} L ${getX(0).toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`;
+    ).toFixed(1)} L ${getX(validPoints[0].time).toFixed(1)} ${(padTop + plotH).toFixed(1)} Z`;
 
     const yTicks = [0, 0.25, 0.5, 0.75, 1].map((t) => minVal + t * (maxVal - minVal));
-    const activePoint =
-        hoverIndex !== null ? validPoints[hoverIndex] : validPoints[validPoints.length - 1];
+    const hovered = hoverTime === null ? undefined : validPoints.reduce((closest, point) =>
+        Math.abs(point.time - hoverTime) < Math.abs(closest.time - hoverTime) ? point : closest);
+    const activePoint = hovered ?? latestPoint;
+    const duration = to - from;
+    const formatTick = (time: number) => duration <= 3_600_000 ? localTime.format(time) :
+        duration <= 86_400_000 ? `${localDay.format(time)} ${localTime.format(time)}` : localDay.format(time);
 
     const strokeColor = isDark ? "#38BDF8" : "#12372A";
     const gridColor = isDark ? "#1E3A52" : "#E4EBE7";
@@ -96,7 +111,7 @@ export function TelemetryChart({
                     <span className="text-sm font-medium text-muted">{unit}</span>
                 </div>
                 <span className="text-xs font-mono text-muted tabular-nums">
-          Mốc thời gian: {activePoint.timestamp}
+          {fullDateTime.format(activePoint.time)} (UTC+7)
         </span>
             </div>
 
@@ -104,7 +119,7 @@ export function TelemetryChart({
                 <svg
                     viewBox={`0 0 ${width} ${height}`}
                     className="w-full h-auto select-none overflow-visible"
-                    onMouseLeave={() => setHoverIndex(null)}
+                    onPointerLeave={() => setHoverTime(null)}
                 >
                     <defs>
                         <linearGradient id="oceanAreaGradient" x1="0" y1="0" x2="0" y2="1">
@@ -153,74 +168,37 @@ export function TelemetryChart({
                     )}
 
                     <circle
-                        cx={getX(validPoints.length - 1)}
-                        cy={getY(validPoints[validPoints.length - 1].value)}
+                        cx={getX(latestPoint.time)}
+                        cy={getY(latestPoint.value)}
                         r="4.5"
                         fill={strokeColor}
                         stroke={pointBorder}
                         strokeWidth="2"
                     />
 
-                    {validPoints.map((pt, idx) => {
-                        const cx = getX(idx);
-                        const cy = getY(pt.value);
-                        const sliceW = plotW / Math.max(validPoints.length, 1);
-
-                        return (
-                            <g key={idx}>
-                                {hoverIndex === idx && (
-                                    <>
-                                        <line
-                                            x1={cx}
-                                            y1={padTop}
-                                            x2={cx}
-                                            y2={padTop + plotH}
-                                            stroke={strokeColor}
-                                            strokeWidth="1"
-                                            strokeDasharray="2 2"
-                                        />
-                                        <circle
-                                            cx={cx}
-                                            cy={cy}
-                                            r="5"
-                                            fill="#F97316"
-                                            stroke={pointBorder}
-                                            strokeWidth="2"
-                                        />
-                                    </>
-                                )}
-                                <rect
-                                    x={cx - sliceW / 2}
-                                    y={padTop}
-                                    width={sliceW}
-                                    height={plotH}
-                                    fill="transparent"
-                                    className="cursor-crosshair"
-                                    onMouseEnter={() => setHoverIndex(idx)}
-                                />
-                            </g>
-                        );
-                    })}
-
-                    <text
-                        x={padLeft}
-                        y={height - 8}
-                        textAnchor="start"
-                        fill="var(--text-secondary)"
-                        className="text-[11px] font-mono"
-                    >
-                        {validPoints[0].timestamp.split(" ")[1] || validPoints[0].timestamp}
-                    </text>
-                    <text
-                        x={width - padRight}
-                        y={height - 8}
-                        textAnchor="end"
-                        fill="var(--text-secondary)"
-                        className="text-[11px] font-mono"
-                    >
-                        {validPoints[validPoints.length - 1].timestamp.split(" ")[1] ||
-                            validPoints[validPoints.length - 1].timestamp}
-                    </text>
+                    {hovered && (
+                        <g pointerEvents="none">
+                            <line x1={getX(hovered.time)} x2={getX(hovered.time)} y1={padTop} y2={padTop + plotH}
+                                stroke={strokeColor} strokeDasharray="2 2" />
+                            <circle cx={getX(hovered.time)} cy={getY(hovered.value)} r="5"
+                                fill="#F97316" stroke={pointBorder} strokeWidth="2" />
+                        </g>
+                    )}
+                    <rect x={padLeft} y={padTop} width={plotW} height={plotH} fill="transparent"
+                        className="cursor-crosshair"
+                        onPointerMove={(event) => {
+                            const rect = event.currentTarget.getBoundingClientRect();
+                            if (rect.width > 0) setHoverTime(from + ((event.clientX - rect.left) / rect.width) * duration);
+                        }}
+                        onPointerLeave={() => setHoverTime(null)}
+                    />
+                    {[0, 0.25, 0.5, 0.75, 1].map((fraction) => (
+                        <text key={fraction} x={padLeft + fraction * plotW} y={height - 8}
+                            textAnchor={fraction === 0 ? "start" : fraction === 1 ? "end" : "middle"}
+                            fill="var(--text-secondary)" className="text-[11px] font-mono">
+                            {formatTick(from + fraction * duration)}
+                        </text>
+                    ))}
                 </svg>
             </div>
         </div>
