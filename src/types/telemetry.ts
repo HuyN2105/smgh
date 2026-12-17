@@ -17,6 +17,28 @@ export interface RegisterDeviceResponse {
     message?: string;
 }
 
+export interface DiseaseInfo {
+    display_name_vi?: string;
+    part?: string;
+    is_healthy?: boolean;
+    severity?: string;
+    cause?: string;
+    symptoms?: string;
+    recommendation?: string;
+}
+
+export interface ImageDetection {
+    class_id: number;
+    disease_name: string;
+    confidence: number;
+    is_healthy: boolean;
+    bbox: number[] | null;
+    bbox_norm?: number[];
+    crop_image_base64?: string;
+    crop_bbox_norm?: number[];
+    disease_info?: DiseaseInfo;
+}
+
 export interface ImageAnalysis {
     image_id: string;
     device_id: string;
@@ -24,13 +46,9 @@ export interface ImageAnalysis {
     status: "DISEASE_DETECTED" | "HEALTHY" | "NO_OBJECT";
     message: string;
     diseases: string[];
-    detections: {
-        class_id: number;
-        disease_name: string;
-        confidence: number;
-        is_healthy: boolean;
-        bbox: number[];
-    }[];
+    image_width?: number;
+    image_height?: number;
+    detections: ImageDetection[] | null;
     bbox_image_base64: string;
 }
 

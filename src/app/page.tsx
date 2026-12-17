@@ -7,7 +7,6 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from "react";
-import Image from "next/image";
 import {
     Thermometer,
     Droplets,
@@ -24,13 +23,9 @@ import { TELEMETRY_RANGES, useTelemetryWindow, type TelemetryRange } from "@/hoo
 import { CAMERA_ID, useCameraAnalysis } from "@/hooks/useCameraAnalysis";
 import { TelemetryChart } from "@/components/TelemetryChart";
 import { DeviceRegisterModal } from "@/components/DeviceRegisterModal";
+import { InteractiveAiDetection } from "@/components/InteractiveAiDetection";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "https://handshake.huyn.site";
-const ANALYSIS_STATUS = {
-    DISEASE_DETECTED: "Phát hiện bệnh",
-    HEALTHY: "Khỏe mạnh",
-    NO_OBJECT: "Không phát hiện lá hoặc quả",
-};
 
 interface MetricConfig {
     key: string;
@@ -302,33 +297,10 @@ export default function GreenhouseAdminDashboard() {
                     </div>
                     {cameraError && <p role="alert" className="text-sm text-muted">{cameraError}</p>}
                     {imageAnalysis ? (
-                        <div className="grid items-center gap-5 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] md:gap-8">
-                            <div className="overflow-hidden rounded-md border theme-border bg-black/10">
-                                <Image
-                                    unoptimized
-                                    src={`data:image/jpeg;base64,${imageAnalysis.bbox_image_base64}`}
-                                    alt={`Ảnh đã phân tích từ ${imageAnalysis.device_id}`}
-                                    width={640}
-                                    height={480}
-                                    className="block aspect-4/3 h-auto w-full max-h-96 object-contain"
-                                />
-                            </div>
-                            <div className="min-w-0 space-y-3">
-                                <p className="text-xs text-muted font-mono">{imageAnalysis.device_id} · {imageAnalysis.timestamp}</p>
-                                <h3 className="text-xl font-semibold text-main">{ANALYSIS_STATUS[imageAnalysis.status]}</h3>
-                                <p className="text-sm leading-relaxed text-main">{imageAnalysis.message}</p>
-                                {imageAnalysis.detections?.length > 0 && (
-                                    <ul className="divide-y theme-border border-t text-sm text-muted">
-                                        {imageAnalysis.detections.map((detection, index) => (
-                                            <li key={`${detection.class_id}-${index}`} className="flex justify-between gap-4 py-2">
-                                                <span className="break-all">{detection.disease_name}</span>
-                                                <span className="tabular-nums">{(detection.confidence * 100).toFixed(1)}%</span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                )}
-                            </div>
-                        </div>
+                        <InteractiveAiDetection
+                            key={`${imageAnalysis.device_id}/${imageAnalysis.image_id}/${imageAnalysis.timestamp}`}
+                            prediction={imageAnalysis}
+                        />
                     ) : !cameraError && (
                         <p className="text-sm text-muted">
                             {cameraLoaded
