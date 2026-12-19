@@ -2,12 +2,9 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { RenderLog, RenderLogEvent } from "@/types/renderLogs";
+import { LogRow } from "./LogRow";
 
 const MAX_LOGS = 500;
-const dateFormat = new Intl.DateTimeFormat("vi-VN", {
-    dateStyle: "short",
-    timeStyle: "medium",
-});
 
 const statusText = {
     idle: "Chưa kết nối",
@@ -162,19 +159,11 @@ export function LogViewer() {
                 <p role="status" className={`text-sm ${status === "live" ? "text-accent" : "text-muted"}`}>{statusText[status]}</p>
                 {message && <p role="alert" className="w-full text-sm text-alert">{message}</p>}
             </div>
-            <div aria-label="Log mới nhất" tabIndex={0} className="max-h-[65vh] min-h-56 overflow-auto">
+            <div aria-label="Log mới nhất" tabIndex={0}
+                className="max-h-[65vh] min-h-56 overflow-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]">
                 {logs.length ? (
-                    <ul className="font-mono text-xs leading-relaxed">
-                        {logs.map((log) => (
-                            <li key={log.id} className="theme-border border-b px-4 py-2 sm:grid sm:grid-cols-[12rem_1fr] sm:gap-2 sm:px-5">
-                                <div className="flex flex-wrap gap-x-2 text-muted">
-                                    <time dateTime={log.timestamp}>{dateFormat.format(new Date(log.timestamp))}</time>
-                                    {log.level && <span className="uppercase">{log.level}</span>}
-                                    {log.source && <span>{log.source}</span>}
-                                </div>
-                                <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">{log.message}</span>
-                            </li>
-                        ))}
+                    <ul>
+                        {logs.map((log) => <LogRow key={log.id} log={log} />)}
                     </ul>
                 ) : (
                     <p className="p-5 text-sm text-muted">{status === "live" ? "Đang chờ log từ dịch vụ Render." : "Kết nối để xem log của dịch vụ."}</p>
