@@ -7,6 +7,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from "react";
+import Link from "next/link";
 import {
     Thermometer,
     Droplets,
@@ -518,6 +519,11 @@ export default function GreenhouseAdminDashboard() {
                         </table>
                     </div>
                 </section>
+                <footer className="flex justify-end">
+                    <Link href="/log-stream" className="text-sm text-muted hover:underline">
+                        Log Render
+                    </Link>
+                </footer>
             </main>
 
             <DeviceRegisterModal
