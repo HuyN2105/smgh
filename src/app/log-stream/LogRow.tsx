@@ -1,10 +1,12 @@
 import { memo } from "react";
 import { ChevronRight } from "lucide-react";
-import type { RenderLog } from "@/types/renderLogs";
-import { parseLogMessage } from "./logMessage";
+import type { LogGroup } from "./logMessage";
 
 const clock = new Intl.DateTimeFormat("vi-VN", { timeStyle: "medium" });
 const calendar = new Intl.DateTimeFormat("vi-VN", { dateStyle: "short" });
+const preciseClock = new Intl.DateTimeFormat("vi-VN", {
+    hour: "2-digit", minute: "2-digit", second: "2-digit", fractionalSecondDigits: 3,
+});
 
 const eventNames = new Map([
     ["server", "Máy chủ"],
@@ -47,8 +49,10 @@ function severity(value?: string) {
     }
 }
 
-export const LogRow = memo(function LogRow({ log }: { log: RenderLog }) {
-    const parsed = parseLogMessage(log.message);
+export const LogRow = memo(function LogRow({ group }: { group: LogGroup }) {
+    const { logs, parsed } = group;
+    const log = logs[0];
+    const repeated = logs.length > 1;
     const fields = parsed?.fields;
     const level = severity(fields?.get("level") || log.level);
     const timestamp = new Date(log.timestamp);
@@ -66,8 +70,8 @@ export const LogRow = memo(function LogRow({ log }: { log: RenderLog }) {
         route ? [fields?.get("method"), route].filter(Boolean).join(" ") : (legacyName ? fields?.get("stage") : eventName),
         status && [status, statusText].filter(Boolean).join(" "),
         upstreamStatus && `AI HTTP ${upstreamStatus}`,
-        duration && `${duration} ms`,
-        aiDuration && `AI ${aiDuration} ms`,
+        duration && `${repeated ? "Mới nhất " : ""}${duration} ms`,
+        aiDuration && `AI ${repeated ? "mới nhất " : ""}${aiDuration} ms`,
         fields?.get("device_id"),
         fields?.get("reason") || (errorKind !== "unknown" && errorKind),
     ].filter(Boolean);
@@ -99,7 +103,15 @@ export const LogRow = memo(function LogRow({ log }: { log: RenderLog }) {
                             </div>
                         )}
                     </div>
-                    <ChevronRight aria-hidden="true" className="col-start-2 row-start-1 mt-0.5 size-4 text-muted transition-transform group-open:rotate-90 sm:col-start-3" />
+                    <div className="col-start-2 row-start-1 flex items-center justify-end gap-1.5 sm:col-start-3">
+                        {repeated && (
+                            <span className="subtle-bg theme-border rounded border px-1.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-accent">
+                                <span aria-hidden="true">×{logs.length}</span>
+                                <span className="sr-only">{logs.length} lần liên tiếp</span>
+                            </span>
+                        )}
+                        <ChevronRight aria-hidden="true" className="size-4 text-muted transition-transform group-open:rotate-90" />
+                    </div>
                 </summary>
                 <div className="subtle-bg space-y-3 px-4 py-3 sm:px-5">
                     {(details.length > 0 || log.source) && (
@@ -118,11 +130,18 @@ export const LogRow = memo(function LogRow({ log }: { log: RenderLog }) {
                             ))}
                         </dl>
                     )}
-                    <div>
-                        <p className="mb-1 text-xs font-medium text-muted">Log gốc</p>
-                        <pre className="app-bg theme-border rounded-md border p-2.5 font-mono text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
-                            {log.message}
-                        </pre>
+                    <div className="space-y-2">
+                        <p className="text-xs font-medium text-muted">{repeated ? `Log gốc (${logs.length} dòng)` : "Log gốc"}</p>
+                        {logs.map((entry) => (
+                            <div key={entry.id} className="app-bg theme-border rounded-md border p-2.5 font-mono text-xs leading-relaxed">
+                                {repeated && (
+                                    <time dateTime={entry.timestamp} className="mb-1 block text-muted">
+                                        {preciseClock.format(new Date(entry.timestamp))} · {calendar.format(new Date(entry.timestamp))}
+                                    </time>
+                                )}
+                                <pre className="whitespace-pre-wrap [overflow-wrap:anywhere]">{entry.message}</pre>
+                            </div>
+                        ))}
                     </div>
                 </div>
             </details>

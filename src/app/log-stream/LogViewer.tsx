@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import type { RenderLog, RenderLogEvent } from "@/types/renderLogs";
+import { groupConsecutiveLogs } from "./logMessage";
 import { LogRow } from "./LogRow";
 
 const MAX_LOGS = 500;
@@ -34,6 +35,7 @@ export function LogViewer() {
     const [status, setStatus] = useState<keyof typeof statusText>("idle");
     const [message, setMessage] = useState("");
     const [logs, setLogs] = useState<RenderLog[]>([]);
+    const groups = useMemo(() => groupConsecutiveLogs(logs), [logs]);
 
     useEffect(() => () => session.current?.abort(), []);
 
@@ -138,7 +140,7 @@ export function LogViewer() {
         <section className="surface-bg theme-border rounded-xl border">
             <div className="theme-border flex flex-wrap items-end justify-between gap-4 border-b p-4 sm:p-5">
                 {status === "idle" ? (
-                    <form onSubmit={connect} className="flex flex-wrap items-end gap-3">
+                    <form method="post" onSubmit={connect} className="flex flex-wrap items-end gap-3">
                         <label className="grid gap-1.5 text-sm">
                             Khóa truy cập
                             <input
@@ -161,9 +163,9 @@ export function LogViewer() {
             </div>
             <div aria-label="Log mới nhất" tabIndex={0}
                 className="max-h-[65vh] min-h-56 overflow-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent)]">
-                {logs.length ? (
+                {groups.length ? (
                     <ul>
-                        {logs.map((log) => <LogRow key={log.id} log={log} />)}
+                        {groups.map((group) => <LogRow key={group.oldestId} group={group} />)}
                     </ul>
                 ) : (
                     <p className="p-5 text-sm text-muted">{status === "live" ? "Đang chờ log từ dịch vụ Render." : "Kết nối để xem log của dịch vụ."}</p>

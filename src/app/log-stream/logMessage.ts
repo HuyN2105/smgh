@@ -1,3 +1,5 @@
+import type { RenderLog } from "@/types/renderLogs";
+
 const token = /("(?:[^"\\]|\\.)*"|[^\s="]+)=("(?:[^"\\]|\\.)*"|[^\s"]+)(?:[ \t]+|$)/gy;
 
 const escapeCharacters: Readonly<Record<string, string>> = {
@@ -27,4 +29,43 @@ export function parseLogMessage(message: string) {
     const summary = fields.get("msg");
     if (!summary || !fields.has("time") || !fields.has("level")) return null;
     return { summary, fields };
+}
+type ParsedLog = ReturnType<typeof parseLogMessage>;
+
+export interface LogGroup {
+    oldestId: string;
+    logs: [RenderLog, ...RenderLog[]];
+    parsed: ParsedLog;
+}
+
+const occurrenceFields = new Set([
+    "time", "request_id", "connection_id", "duration_ms", "ai_duration_ms", "response_bytes",
+]);
+
+function logSignature(log: RenderLog, parsed: ParsedLog) {
+    if (!parsed) return JSON.stringify([log.source, log.level, log.message]);
+
+    const fields = [...parsed.fields.keys()].filter((key) => !occurrenceFields.has(key)).sort();
+    return JSON.stringify([log.source, fields.map((key) => [key, parsed.fields.get(key)])]);
+}
+
+// Input đã xếp từ mới đến cũ. Chỉ so với dòng liền trước để giữ đúng thứ tự sự kiện.
+export function groupConsecutiveLogs(logs: readonly RenderLog[]): LogGroup[] {
+    const groups: LogGroup[] = [];
+    let current: LogGroup | undefined;
+    let previousSignature: string | undefined;
+
+    for (const log of logs) {
+        const parsed = parseLogMessage(log.message);
+        const signature = logSignature(log, parsed);
+        if (current && previousSignature === signature) {
+            current.logs.push(log);
+            current.oldestId = log.id;
+        } else {
+            current = { oldestId: log.id, logs: [log], parsed };
+            groups.push(current);
+            previousSignature = signature;
+        }
+    }
+    return groups;
 }
